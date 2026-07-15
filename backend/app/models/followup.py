@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Date, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Date, Time, Text, DateTime, ForeignKey
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -11,6 +11,7 @@ class FollowUp(Base):
     hcp_id = Column(Integer, ForeignKey("hcps.id", ondelete="CASCADE"), nullable=False)
     description = Column(Text, nullable=False)
     due_date = Column(Date, nullable=False)
+    due_time = Column(Time, nullable=True)
     priority = Column(String, default="Medium")  # High, Medium, Low
     status = Column(String, default="Pending")  # Pending, Completed, Cancelled
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -23,6 +23,7 @@ def create_followup(followup: FollowUpCreate, db: Session = Depends(get_db)):
         hcp_id=followup.hcp_id,
         description=followup.description,
         due_date=followup.due_date,
+        due_time=followup.due_time,
         priority=followup.priority,
         status=followup.status
     )

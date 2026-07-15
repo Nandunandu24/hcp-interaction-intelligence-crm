@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from datetime import date, datetime
+from datetime import date, time, datetime
 from typing import Optional
 from app.schemas.hcp import HCP
 
@@ -8,6 +8,7 @@ class FollowUpBase(BaseModel):
     hcp_id: int
     description: str
     due_date: date
+    due_time: Optional[time] = None
     priority: Optional[str] = "Medium"  # High, Medium, Low
     status: Optional[str] = "Pending"  # Pending, Completed, Cancelled
 

@@ -57,6 +57,7 @@ def create_followup(
     hcp_id: Optional[int] = None,
     interaction_id: Optional[int] = None,
     due_date: Optional[str] = None,
+    due_time: Optional[str] = None,
     relative_date: Optional[str] = None,
     priority: str = "Medium",
     status: str = "Pending"
@@ -97,12 +98,24 @@ def create_followup(
         due_date_input = due_date or relative_date
         resolved_date = parse_relative_date(due_date_input)
         
+        # Parse due_time
+        parsed_time = None
+        if due_time and due_time.strip():
+            try:
+                from datetime import time as time_type
+                parts = due_time.split(":")
+                if len(parts) >= 2:
+                    parsed_time = time_type(int(parts[0]), int(parts[1]))
+            except ValueError:
+                pass
+        
         # Create followup
         db_followup = FollowUpModel(
             interaction_id=interaction_id,
             hcp_id=hcp_id,
             description=description,
             due_date=resolved_date,
+            due_time=parsed_time,
             priority=priority,
             status=status
         )
@@ -122,6 +135,7 @@ def create_followup(
                 "hcp_name": hcp.name,
                 "description": db_followup.description,
                 "due_date": str(db_followup.due_date),
+                "due_time": str(db_followup.due_time) if db_followup.due_time else None,
                 "priority": db_followup.priority,
                 "status": db_followup.status
             }

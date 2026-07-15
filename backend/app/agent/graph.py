@@ -155,10 +155,13 @@ def extract_interaction_node(state: AgentState) -> Dict[str, Any]:
                 "Output JSON:\n"
                 "{\n"
                 '  "description": "Task description",\n'
-                '  "due_date": "tomorrow/next week/in two weeks/date string/in 3 days",\n'
+                '  "due_date": "tomorrow/next week/in two weeks/date string/in 3 days/null",\n'
+                '  "due_time": "HH:MM formatted 24-hour time or null",\n'
                 '  "priority": "High/Medium/Low",\n'
                 '  "hcp_name": "HCP Name if mentioned"\n'
-                "}"
+                "}\n"
+                "If the user input is a simple command (e.g. 'Schedule the follow up') and contains no specific details, "
+                "return a JSON object with empty or null fields. Do not write text sentences."
             )
             messages = [
                 ("system", followup_prompt),
@@ -272,18 +275,53 @@ def execute_tool_node(state: AgentState) -> Dict[str, Any]:
             
         elif intent == "CREATE_FOLLOWUP":
             # Supply context-preserved hcp_id and interaction_id if not present in tool call
-            desc = interaction_data.get("description", "Follow-up")
-            due_date = interaction_data.get("due_date") or interaction_data.get("relative_date")
-            
-            hcp_id = interaction_data.get("hcp_id") or (current_hcp_data.get("id") if current_hcp_data else None)
             int_id = interaction_data.get("interaction_id") or current_int_id
+            hcp_id = interaction_data.get("hcp_id") or (current_hcp_data.get("id") if current_hcp_data else None)
+            
+            desc = interaction_data.get("description") or "Follow-up"
+            due_date = interaction_data.get("due_date") or interaction_data.get("relative_date")
+            due_time = interaction_data.get("due_time")
+            
+            # If date/time not specified in current command, see if we can parse it from the interaction's follow-up actions field
+            if int_id:
+                from app.database import SessionLocal
+                from app.models.interaction import Interaction as InteractionModel
+                db = SessionLocal()
+                try:
+                    db_int = db.query(InteractionModel).filter(InteractionModel.id == int(int_id)).first()
+                    if db_int and db_int.follow_up_actions:
+                        # If description is a generic placeholder, use the full details from the interaction
+                        if desc == "Follow-up" or not desc:
+                            desc = db_int.follow_up_actions
+                        
+                        # Extract date & time if missing
+                        if not due_date or not due_time:
+                            parse_prompt = (
+                                "You are a precise date and time parser.\n"
+                                f"Text: \"{db_int.follow_up_actions}\"\n"
+                                "Extract the follow-up date (formatted as 'YYYY-MM-DD') and time (formatted as 'HH:MM' 24-hour clock) if mentioned.\n"
+                                "Output JSON: {\"date\": \"YYYY-MM-DD or null\", \"time\": \"HH:MM or null\"}"
+                            )
+                            llm = get_llm(temperature=0.0)
+                            resp = llm.invoke([("system", "Return JSON only."), ("user", parse_prompt)])
+                            parsed_dt = parse_json_from_response(resp.content)
+                            
+                            if not due_date and parsed_dt.get("date") and parsed_dt.get("date") != "null":
+                                due_date = parsed_dt.get("date")
+                            if not due_time and parsed_dt.get("time") and parsed_dt.get("time") != "null":
+                                due_time = parsed_dt.get("time")
+                except Exception as e:
+                    print(f"Failed to inherit follow-up details: {e}")
+                finally:
+                    db.close()
             
             res = create_followup.invoke({
                 "description": desc,
                 "hcp_id": hcp_id,
                 "interaction_id": int_id,
                 "due_date": due_date,
-                "priority": interaction_data.get("priority", "Medium")
+                "due_time": due_time,
+                "priority": interaction_data.get("priority") or "Medium"
             })
             return {
                 "tool_result": res
@@ -451,11 +489,12 @@ def generate_response_node(state: AgentState) -> Dict[str, Any]:
     if intent == "CREATE_FOLLOWUP":
         if tool_result and tool_result.get("status") == "success":
             f = tool_result["followup"]
+            time_str = f" at {f['due_time']}" if f.get('due_time') else ""
             msg = (
                 f"### Follow-up Task Scheduled! 📅\n"
                 f"I scheduled a follow-up action for **{f['hcp_name']}**:\n\n"
                 f"- **Task**: {f['description']}\n"
-                f"- **Due Date**: {f['due_date']}\n"
+                f"- **Due Date**: {f['due_date']}{time_str}\n"
                 f"- **Priority**: {f['priority']}"
             )
         else:
